@@ -52,6 +52,10 @@ struct config {
     // NUL-terminated: "self", "auto", or a drive's device path or part of its
     // model; empty when unset, which is "self".
     char boot_drive[CONFIG_BOOT_DRIVE_MAX];
+    char floppy_a[HANDOFF_FLOPPY_MODEL_MAX];
+    char floppy_b[HANDOFF_FLOPPY_MODEL_MAX];
+    // One of the HANDOFF_ZIP_MODE_* values.
+    uint8_t zip_mode;
     // The ISA IRQs PCI interrupts may go to, in order; none: the defaults.
     size_t pci_irq_count;
     uint8_t pci_irqs[HANDOFF_MAX_PCI_IRQS];
