@@ -58,6 +58,9 @@ struct config {
     char floppy_b[HANDOFF_FLOPPY_MODEL_MAX];
     // One of the HANDOFF_ZIP_MODE_* values.
     uint8_t zip_mode;
+    // The ISA IRQs PCI interrupts may go to, in order; none: the defaults.
+    size_t pci_irq_count;
+    uint8_t pci_irqs[HANDOFF_MAX_PCI_IRQS];
 };
 
 // The configuration in effect, filled in by config_load().
