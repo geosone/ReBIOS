@@ -312,7 +312,7 @@ index 0328fbd1..e099e0b6 100644
      switch (regs->ah) {
      case 0x00:
 diff --git a/src/fw/csm.c b/src/fw/csm.c
-index b957d75f..863e3f9c 100644
+index b43885b2..560baa3c 100644
 --- a/src/fw/csm.c
 +++ b/src/fw/csm.c
 @@ -74,10 +74,23 @@ csm_return(struct bregs *regs)
@@ -342,6 +342,21 @@ index b957d75f..863e3f9c 100644
  }
  
  static void
+@@ -295,9 +308,12 @@ handle_csm_0005(struct bregs *regs)
+ 
+     // Register BEV/BCV boot entries from the ROM's PnP header.
+     // ROMs without PnP (e.g. VGA) don't need boot entries - they
+-    // register themselves via INT hooks if needed.
++    // register themselves via INT hooks if needed. A ROM that kept
++    // nothing (a disk controller's that found no disks) leaves its old
++    // header in memory that the next ROM will take, so it gets none.
+     struct pnp_data *pnp = (void*)((u8*)rom + rom->pnpoffset);
+-    if (pnp->signature == PNP_SIGNATURE) {
++    if (rom->signature == OPTION_ROM_SIGNATURE && rom->size
++        && pnp->signature == PNP_SIGNATURE) {
+         while (pnp) {
+             if (pnp->bev)
+                 boot_add_bev(FLATPTR_TO_SEG(rom), pnp->bev,
 diff --git a/src/hw/ahci.c b/src/hw/ahci.c
 index 1c855f00..73fdf7a2 100644
 --- a/src/hw/ahci.c
@@ -444,7 +459,7 @@ index 1c855f00..73fdf7a2 100644
              // fill cdidmap
              boot_add_cd(&port->drive, port->desc, port->prio);
 diff --git a/src/hw/ata.c b/src/hw/ata.c
-index a5439e31..b0f2b1aa 100644
+index a5439e31..697a90d3 100644
 --- a/src/hw/ata.c
 +++ b/src/hw/ata.c
 @@ -641,7 +641,7 @@ atapi_packet(struct disk_op_s *op, u8 *cdbcmd, int blocksize)
@@ -513,6 +528,37 @@ index a5439e31..b0f2b1aa 100644
      }
  
      return adrive;
+@@ -1045,10 +1065,30 @@ found_compatibleahci(struct pci_device *pci, void *arg)
+     init_pciata(pci, 0x8f);
+ }
+ 
++// Some PCI IDE controllers report the RAID or the "other" mass storage
++// class, so the class match below does not find them, although both of
++// their channels are in native mode with a bus master at BAR4: the
++// Silicon Image 680 and Promise's Ultra100 TX2 and Ultra133 family. Their
++// taskfile registers work with the chips' reset clocks and timings, as
++// PIO needs.
++static void
++found_nativeata(struct pci_device *pci, void *arg)
++{
++    init_pciata(pci, 0x85);
++}
++
+ static const struct pci_device_id pci_ata_tbl[] = {
+     PCI_DEVICE_CLASS(PCI_ANY_ID, PCI_ANY_ID, PCI_CLASS_STORAGE_IDE
+                      , found_genericata),
+     PCI_DEVICE(PCI_VENDOR_ID_ATI, 0x4391, found_compatibleahci),
++    PCI_DEVICE(PCI_VENDOR_ID_CMD, 0x0680, found_nativeata),
++    PCI_DEVICE(PCI_VENDOR_ID_PROMISE, 0x4d68, found_nativeata), // 20268
++    PCI_DEVICE(PCI_VENDOR_ID_PROMISE, 0x6268, found_nativeata), // 20270
++    PCI_DEVICE(PCI_VENDOR_ID_PROMISE, 0x4d69, found_nativeata), // 20269
++    PCI_DEVICE(PCI_VENDOR_ID_PROMISE, 0x6269, found_nativeata), // 20271
++    PCI_DEVICE(PCI_VENDOR_ID_PROMISE, 0x1275, found_nativeata), // 20275
++    PCI_DEVICE(PCI_VENDOR_ID_PROMISE, 0x5275, found_nativeata), // 20276
++    PCI_DEVICE(PCI_VENDOR_ID_PROMISE, 0x7275, found_nativeata), // 20277
+     PCI_DEVICE_END,
+ };
+ 
 diff --git a/src/hw/atapi-floppy.h b/src/hw/atapi-floppy.h
 new file mode 100644
 index 00000000..39e07e68
