@@ -24,6 +24,7 @@
 #include <lib/log.h>
 #include <lib/spinlock.h>
 #include <lib/util.h>
+#include <memory.h>
 #include <sys/fixup.h>
 #include <sys/x86.h>
 #include <virt/cpuid.h>
@@ -90,11 +91,35 @@ static bool code_in(struct vcpu *v, size_t length, bool (*within)(uintptr_t gpa)
     return true;
 }
 
+// Whether the hypercall's port write at CS:RIP, of length bytes, in V86 mode
+// is the legacy BIOS's where a memory manager runs a copy of its image: 386MAX,
+// for one, copies the ROMs to RAM of its own and maps that at their addresses.
+// The instruction is then at the BIOS's address and the same as the image's
+// bytes there, which stay read-only where they are. That is no more than a V86
+// task could do by jumping to the BIOS's own instruction.
+static bool bios_copy(struct vcpu *v, size_t length) {
+    uint8_t copy[16];
+    uint8_t image[16];
+    if (length == 0 || length > sizeof(copy)) {
+        return false;
+    }
+    struct vcpu_segment cs;
+    vcpu_get_seg(v, VCPU_SEG_CS, &cs);
+    uintptr_t linear = (cs.base + vcpu_rip(v)) & 0xfffff;
+    if (!csm_boot_bios_code(linear) || !csm_boot_bios_code(linear + length - 1)) {
+        return false;
+    }
+    return guest_mem_linear_read(v, linear, copy, length, true)
+        && guest_mem_phys_read(linear, image, length)
+        && memcmp(copy, image, length) == 0;
+}
+
 // Hypercalls are the legacy BIOS's, in whatever mode the processor let its
 // write to the port through, as V86 mode, where memory managers and Windows
 // run it for DOS, and never a nested guest's. Until the boot, it and the
 // option ROMs it runs are all that runs, at CPL 0. From the boot on, they come
-// from its image's read-only part. The thunk's returns from its CSM16 calls
+// from its image's read-only part, or in V86 mode a memory manager's copy of
+// it (bios_copy()). The thunk's returns from its CSM16 calls
 // come before the boot, or where the boot fails.
 static bool allowed(struct vcpu *v, size_t length, uint32_t function) {
     if (nvmx_in_l2(v) || nsvm_in_l2(v)) {
@@ -107,7 +132,8 @@ static bool allowed(struct vcpu *v, size_t length, uint32_t function) {
     if (function == HYPERCALL_CSM_RETURN) {
         return ring0 && code_in(v, length, csm_boot_thunk_code);
     }
-    return code_in(v, length, csm_boot_bios_code);
+    return code_in(v, length, csm_boot_bios_code)
+        || ((vcpu_rflags(v) & RFLAGS_VM) != 0 && bios_copy(v, length));
 }
 
 // The length of the instruction whose I/O exit this is: the VM-exit
