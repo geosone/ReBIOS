@@ -312,10 +312,10 @@ index 0328fbd1..e099e0b6 100644
      switch (regs->ah) {
      case 0x00:
 diff --git a/src/fw/csm.c b/src/fw/csm.c
-index b43885b2..560baa3c 100644
+index 7bf9c10f..e81066b2 100644
 --- a/src/fw/csm.c
 +++ b/src/fw/csm.c
-@@ -74,10 +74,23 @@ csm_return(struct bregs *regs)
+@@ -72,10 +72,23 @@ csm_return(struct bregs *regs)
  void
  csm_romfile_init(void)
  {
@@ -342,7 +342,7 @@ index b43885b2..560baa3c 100644
  }
  
  static void
-@@ -295,9 +308,12 @@ handle_csm_0005(struct bregs *regs)
+@@ -293,9 +306,12 @@ handle_csm_0005(struct bregs *regs)
  
      // Register BEV/BCV boot entries from the ROM's PnP header.
      // ROMs without PnP (e.g. VGA) don't need boot entries - they
