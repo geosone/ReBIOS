@@ -459,7 +459,7 @@ index 1c855f00..73fdf7a2 100644
              // fill cdidmap
              boot_add_cd(&port->drive, port->desc, port->prio);
 diff --git a/src/hw/ata.c b/src/hw/ata.c
-index a5439e31..697a90d3 100644
+index a5439e31..746dbc36 100644
 --- a/src/hw/ata.c
 +++ b/src/hw/ata.c
 @@ -641,7 +641,7 @@ atapi_packet(struct disk_op_s *op, u8 *cdbcmd, int blocksize)
@@ -528,7 +528,7 @@ index a5439e31..697a90d3 100644
      }
  
      return adrive;
-@@ -1045,10 +1065,30 @@ found_compatibleahci(struct pci_device *pci, void *arg)
+@@ -1045,10 +1065,57 @@ found_compatibleahci(struct pci_device *pci, void *arg)
      init_pciata(pci, 0x8f);
  }
  
@@ -544,6 +544,32 @@ index a5439e31..697a90d3 100644
 +    init_pciata(pci, 0x85);
 +}
 +
++// VIA's VT6421 reports the RAID class and has three taskfile ports: SATA
++// at BAR0 and BAR1, parallel ATA at BAR2. Each 16-byte BAR holds a port's
++// command block, with its control block 8 bytes in; BAR4 holds a bus
++// master of 8 bytes for each port in that order.
++static void
++found_vt6421(struct pci_device *pci, void *arg)
++{
++    u8 irq = pci_config_readb(pci->bdf, PCI_INTERRUPT_LINE);
++    int master = 0;
++    if (CONFIG_ATA_DMA) {
++        u32 bar = pci_config_readl(pci->bdf, PCI_BASE_ADDRESS_4);
++        if (bar & PCI_BASE_ADDRESS_SPACE_IO) {
++            master = pci_enable_iobar(pci, PCI_BASE_ADDRESS_4);
++            pci_enable_busmaster(pci);
++        }
++    }
++    int port;
++    for (port = 0; port < 3; port++) {
++        u32 base = pci_enable_iobar(pci, PCI_BASE_ADDRESS_0 + port * 4);
++        if (!base)
++            continue;
++        init_controller(pci, port, irq, base, base + 8
++                        , master ? master + port * 8 : 0);
++    }
++}
++
  static const struct pci_device_id pci_ata_tbl[] = {
      PCI_DEVICE_CLASS(PCI_ANY_ID, PCI_ANY_ID, PCI_CLASS_STORAGE_IDE
                       , found_genericata),
@@ -556,6 +582,7 @@ index a5439e31..697a90d3 100644
 +    PCI_DEVICE(PCI_VENDOR_ID_PROMISE, 0x1275, found_nativeata), // 20275
 +    PCI_DEVICE(PCI_VENDOR_ID_PROMISE, 0x5275, found_nativeata), // 20276
 +    PCI_DEVICE(PCI_VENDOR_ID_PROMISE, 0x7275, found_nativeata), // 20277
++    PCI_DEVICE(PCI_VENDOR_ID_VIA, 0x3249, found_vt6421),
      PCI_DEVICE_END,
  };
  
