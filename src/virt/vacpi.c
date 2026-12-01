@@ -3739,6 +3739,15 @@ void vacpi_pnp_nodes(uint32_t gpa) {
         const struct legacy_device *d = &legacy_devices[i];
         pnp_node_add(&nodes, d->hid, d->type, d->crs, d->size);
     }
+    // The PCI bus, a host bridge with the configuration ports, as a PC's Plug
+    // and Play BIOS lists it: an OS without ACPI, such as Windows 9x installed
+    // without it, loads its PCI bus driver for this node alone, and without it
+    // finds no PCI device at all.
+    static const uint8_t host_bridge[] = { 0x06, 0x00, 0x00 };
+    static const uint8_t pci_crs[] = {
+        ACPI_TAG_IO, 0x01, 0xf8, 0x0c, 0xf8, 0x0c, 0x01, 0x08, ACPI_TAG_END, 0x00
+    };
+    pnp_node_add(&nodes, "PNP0A03", host_bridge, pci_crs, sizeof(pci_crs));
     // Other System Peripheral.
     static const uint8_t motherboard[] = { 0x08, 0x80, 0x00 };
     uint8_t crs[CLAIMS_MAX];
