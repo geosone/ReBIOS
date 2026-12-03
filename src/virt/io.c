@@ -34,8 +34,51 @@ static uint8_t denied[PORTS / 8];
 // How many of what the guest gets have each port below 1000h.
 static uint8_t users[LEGACY_PORTS];
 
+// Port E9h, Bochs's and QEMU's debug console: what guest drivers write there
+// (WINDISK's /D log) goes into the log, a line at a time.
+#define PORT_DEBUGCON 0xe9
+
+static char debugcon_line[160];
+static size_t debugcon_len;
+
+static void debugcon_access(
+    struct vcpu *v,
+    void *ctx,
+    uint16_t offset,
+    size_t size,
+    bool in,
+    uint32_t *value
+) {
+    (void)v;
+    (void)ctx;
+    (void)offset;
+    (void)size;
+    if (in) {
+        *value = PORT_DEBUGCON;     // QEMU's answer: a debug console is there
+        return;
+    }
+    char c = (char)(*value & 0xff);
+    if (c == '\r') {
+        return;
+    }
+    if (c != '\n' && debugcon_len < sizeof(debugcon_line) - 1) {
+        debugcon_line[debugcon_len++] = (c >= 0x20 && c < 0x7f) ? c : '.';
+        return;
+    }
+    debugcon_line[debugcon_len] = 0;
+    printf("e9: %s\n", debugcon_line);
+    debugcon_len = 0;
+    if (c != '\n') {
+        debugcon_line[debugcon_len++] = (c >= 0x20 && c < 0x7f) ? c : '.';
+    }
+}
+
 void io_init(void) {
     virt_intercept_io(0, LEGACY_PORTS, true);
+    static const struct io_handler debugcon = {
+        .base = PORT_DEBUGCON, .count = 1, .access = debugcon_access, .bytes = true
+    };
+    io_register(&debugcon);
 }
 
 void io_register(const struct io_handler *handler) {
