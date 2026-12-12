@@ -57,11 +57,13 @@
 
 static struct {
     struct spinlock lock;
-    // As the guest wrote them, and as the card has them.
-    uint8_t misc, hw_misc;
-    uint8_t seq_index, seq1, hw_seq1;
+    // As the guest wrote them. What the card has is read from it each time:
+    // the VGA registers have other ways in (a 3dfx card's I/O BAR mirrors
+    // them), which programs and video BIOS VESA code use behind the traps.
+    uint8_t misc;
+    uint8_t seq_index, seq1;
     uint8_t crtc_index;
-    uint8_t crtc[CRTC_COUNT], hw_crtc[CRTC_COUNT];
+    uint8_t crtc[CRTC_COUNT];
     bool fixed;
 } s;
 
@@ -74,12 +76,14 @@ static uint16_t crtc_port(void) {
     return (s.misc & MISC_COLOUR) ? PORT_CRTC_COLOUR : PORT_CRTC_MONO;
 }
 
+static uint8_t crtc_in(uint8_t index) {
+    outb(crtc_port(), index);
+    return inb(crtc_port() + 1);
+}
+
 static void crtc_out(uint8_t index, uint8_t value) {
-    if (s.hw_crtc[index] != value) {
-        outb(crtc_port(), index);
-        outb(crtc_port() + 1, value);
-        s.hw_crtc[index] = value;
-    }
+    outb(crtc_port(), index);
+    outb(crtc_port() + 1, value);
 }
 
 // Brings the card's registers to what the guest's call for.
@@ -112,27 +116,28 @@ static void sync(void) {
         s.fixed = fix;
     }
     // The clock and the character width change with the sequencer held.
-    if (misc != s.hw_misc || seq1 != s.hw_seq1) {
+    outb(PORT_SEQ, SEQ_CLOCKING);
+    uint8_t hw_seq1 = inb(PORT_SEQ + 1);
+    uint8_t hw_misc = inb(PORT_MISC_READ);
+    if (misc != hw_misc || seq1 != hw_seq1) {
         outb(PORT_SEQ, 0x00);
         outb(PORT_SEQ + 1, 0x01);
-        if (seq1 != s.hw_seq1) {
+        if (seq1 != hw_seq1) {
             outb(PORT_SEQ, SEQ_CLOCKING);
             outb(PORT_SEQ + 1, seq1);
-            s.hw_seq1 = seq1;
         }
-        if (misc != s.hw_misc) {
+        if (misc != hw_misc) {
             outb(PORT_MISC_WRITE, misc);
-            s.hw_misc = misc;
         }
         outb(PORT_SEQ, 0x00);
         outb(PORT_SEQ + 1, 0x03);
-        outb(PORT_SEQ, s.seq_index);
     }
+    outb(PORT_SEQ, s.seq_index);
     // CR0-CR7 take writes only with CR11's protect bit off.
     uint8_t vre = want[CRTC_VRE];
     bool change = false;
     for (size_t i = 0; i < CRTC_COUNT; i++) {
-        if (rewritten((uint8_t)i) && want[i] != s.hw_crtc[i]) {
+        if (rewritten((uint8_t)i) && want[i] != crtc_in((uint8_t)i)) {
             change = true;
         }
     }
@@ -247,7 +252,6 @@ static void crtc_access(struct vcpu *v, void *ctx, uint16_t offset, size_t size,
         } else {
             if (index < CRTC_COUNT) {
                 s.crtc[index] = (uint8_t)*value;
-                s.hw_crtc[index] = (uint8_t)*value;
             }
             outb(base + 1, (uint8_t)*value);
         }
@@ -256,16 +260,16 @@ static void crtc_access(struct vcpu *v, void *ctx, uint16_t offset, size_t size,
 }
 
 void vga60_init(void) {
-    s.misc = s.hw_misc = inb(PORT_MISC_READ);
+    s.misc = inb(PORT_MISC_READ);
     s.seq_index = inb(PORT_SEQ);
     outb(PORT_SEQ, SEQ_CLOCKING);
-    s.seq1 = s.hw_seq1 = inb(PORT_SEQ + 1);
+    s.seq1 = inb(PORT_SEQ + 1);
     outb(PORT_SEQ, s.seq_index);
     uint16_t crtc = crtc_port();
     s.crtc_index = inb(crtc);
     for (size_t i = 0; i < CRTC_COUNT; i++) {
         outb(crtc, (uint8_t)i);
-        s.crtc[i] = s.hw_crtc[i] = inb(crtc + 1);
+        s.crtc[i] = inb(crtc + 1);
     }
     outb(crtc, s.crtc_index);
 
